@@ -986,7 +986,7 @@ impl App {
         if self.hover.is_some_and(|h| swapped.contains(&(h.0, h.1))) {
             self.hover = None;
         }
-        if std::mem::take(&mut self.focus_tray) && self.panel() == Some(&What::Quick(Quick::Main)) && self.shown.menu.is_none() {
+        if std::mem::take(&mut self.focus_tray) && matches!(self.panel(), Some(What::Quick(Quick::Main) | What::Widget(Island::Tray))) && self.shown.menu.is_none() {
             if let Some((n, slot)) = self.front() {
                 let p = self.screens[n].surface(slot).and_then(|s| first_tray(s.page.order().into_iter().filter_map(|p| Some((p, &s.page.spot(p)?.act)))));
                 if let Some(p) = p {
@@ -1057,8 +1057,11 @@ impl App {
                 }
             }
             Key::Tray => {
-                self.open(What::Quick(Quick::Main), Some(self.here()), None);
-                // The icons only have places once Quick settings has been painted.
+                let here = self.here();
+                let flyout =
+                    self.st.cfg.bar.order.contains(&smooth_core::config::Island::Tray) && self.screen(here).is_some_and(|s| !crate::views::bar::tray_split(&self.st, s.ctx.w).overflow.is_empty());
+                self.open(if flyout { What::Widget(smooth_core::config::Island::Tray) } else { What::Quick(Quick::Main) }, Some(here), None);
+                // The icons only have places once the panel has been painted.
                 self.focus_tray = true;
             }
             Key::App(n, new) => {

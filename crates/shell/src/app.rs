@@ -709,7 +709,7 @@ impl App {
             Tick::TrayClick => {
                 self.tray_click = None;
                 let ours = self.screens.iter().any(|s| s.input == wins::foreground());
-                if !ours && !self.soft && self.tray_menu.is_none() && self.panel().is_some_and(|p| matches!(p, What::Quick(_))) {
+                if !ours && !self.soft && self.tray_menu.is_none() && self.panel().is_some_and(|p| matches!(p, What::Quick(_) | What::Widget(Island::Tray))) {
                     self.close(false);
                 }
             }
@@ -1635,6 +1635,12 @@ impl App {
         };
         let from = from.or_else(|| {
             let s = self.screen(monitor)?;
+            if matches!(what, What::Widget(Island::Tray)) {
+                if let Some(bar) = s.surface(Slot::Bar(Island::Tray)) {
+                    let button = bar.page.out.spots.iter().find(|b| matches!(&b.act, Act::Toggle(w) if w == &what));
+                    return Some(button.map_or(bar.rect, |b| b.r.offset(bar.rect.x, bar.rect.y)));
+                }
+            }
             if !self.st.cfg.bar.floating_panels || crate::overlay::panel_owner(&what).is_none() {
                 return s.island(island).or_else(|| s.island(Island::Pill));
             }
@@ -1876,7 +1882,17 @@ impl App {
     }
     /// Whether the tray icons are shown in a panel, which has the keyboard. On the bar they leave it where it is.
     fn tray_in_panel(&self) -> bool {
-        self.panel() == Some(&What::Quick(Quick::Main))
+        matches!(self.panel(), Some(What::Quick(Quick::Main) | What::Widget(Island::Tray)))
+    }
+    fn close_empty_tray_flyout(&mut self) {
+        let Some(p) = &self.shown.panel else { return };
+        if p.what != What::Widget(Island::Tray) {
+            return;
+        }
+        let empty = !self.st.cfg.bar.order.contains(&Island::Tray) || self.screen(p.monitor).is_none_or(|s| crate::views::bar::tray_split(&self.st, s.ctx.w).overflow.is_empty());
+        if empty {
+            self.close(false);
+        }
     }
     /// A tray app can only take focus for its menu if the foreground app grants it. Until the menu is gone the bar stays
     /// below it.
@@ -1948,6 +1964,7 @@ impl App {
                 }
                 drop(icons);
                 self.st.tray = v;
+                self.close_empty_tray_flyout();
                 self.dirty |= topic::TRAY;
             }
             tray::Event::Balloon { hwnd, title, body } => {
@@ -2181,6 +2198,9 @@ impl App {
         }
         if was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify || was.bar.icon_size != now.bar.icon_size {
             self.after(Tick::Restyle, 0);
+        }
+        if was.bar.tray_pins != now.bar.tray_pins || was.bar.order != now.bar.order {
+            self.close_empty_tray_flyout();
         }
         self.dirty = topic::ALL;
     }

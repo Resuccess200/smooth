@@ -13,6 +13,9 @@ use smooth_platform::wins::Win;
 const PAD: f32 = 18.0;
 const TOP: usize = 6;
 const TRANSPORT: f32 = 44.0;
+const TRAY_COLS: usize = 5;
+const TRAY_CELL: f32 = 42.0;
+const TRAY_PAD: f32 = 10.0;
 /// One window among those of an app.
 pub const PREVIEW: (f32, f32) = (230.0, 170.0);
 
@@ -37,6 +40,12 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Apps => {
                 let n = st.tasks_on(ctx.monitor).len().saturating_sub(ctx.apps).max(1);
                 (n.min(5) as f32 * 84.0 + 24.0, (n.div_ceil(5) as f32 * 86.0 + 24.0).min(max))
+            }
+            Island::Tray => {
+                let n = tray_split(st, ctx.w).overflow.len().max(1);
+                let cols = n.min(TRAY_COLS) as f32;
+                let rows = n.div_ceil(TRAY_COLS) as f32;
+                (cols * TRAY_CELL + TRAY_PAD * 2.0, (rows * TRAY_CELL + TRAY_PAD * 2.0).min(max))
             }
             _ => (300.0, 200.0),
         },
@@ -157,7 +166,27 @@ pub fn draw(ui: &mut Ui, w: &What) {
                 }
             }
         }
+        Island::Tray => {
+            let icons = tray_split(st, ui.ctx.w).overflow;
+            let area = ui.p.area().inset(TRAY_PAD, TRAY_PAD);
+            let total = icons.len().div_ceil(TRAY_COLS) as f32 * TRAY_CELL;
+            if total > area.h + 1.0 {
+                ui.out.body = Some((area, total));
+            } else {
+                tray_grid(ui, area, &icons);
+            }
+        }
         _ => {}
+    }
+}
+
+fn tray_grid(ui: &mut Ui, mut area: Rect, icons: &[usize]) {
+    let cols = icons.len().clamp(1, TRAY_COLS);
+    for row in icons.chunks(cols) {
+        let mut line = area.cut_top(TRAY_CELL);
+        for &i in row {
+            super::quick::tray_icon(ui, i, line.cut_left(TRAY_CELL).center(38.0, 38.0));
+        }
     }
 }
 
@@ -518,6 +547,11 @@ fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>)
 pub fn body(ui: &mut Ui, w: &What) {
     let st = ui.st;
     let mut a = ui.p.area();
+    if *w == What::Widget(Island::Tray) {
+        let icons = tray_split(st, ui.ctx.w).overflow;
+        tray_grid(ui, a, &icons);
+        return;
+    }
     if *w == What::Widget(Island::Ai) {
         let all: Vec<_> = plans(st).cloned().collect();
         for p in &all {
@@ -594,6 +628,29 @@ mod tests {
         assert!(preview_player(&st, "Player").is_none());
         st.players[0].can_next = true;
         assert!(preview_player(&st, "Player").is_some());
+    }
+
+    #[test]
+    fn tray_flyout_grows_up_to_five_columns_and_wraps() {
+        let mut st = example();
+        let ctx = Ctx { w: 1920.0, h: 1080.0, monitor: 1, apps: 4 };
+        let add = |st: &mut State, key: &str| {
+            let mut icon = smooth_platform::tray::Icon::default();
+            icon.pin_key = key.into();
+            icon.image = Some(smooth_platform::image::Pixels { w: 1, h: 1, bgra: vec![255; 4] }.into());
+            st.tray.push(icon);
+        };
+        add(&mut st, "a");
+        assert_eq!(size(&st, ctx, &What::Widget(Island::Tray)), (62.0, 62.0));
+        for k in ["b", "c", "d", "e"] {
+            add(&mut st, k);
+        }
+        assert_eq!(size(&st, ctx, &What::Widget(Island::Tray)), (230.0, 62.0));
+        add(&mut st, "f");
+        assert_eq!(size(&st, ctx, &What::Widget(Island::Tray)), (230.0, 104.0));
+        // Pinning one icon removes it from the flyout.
+        st.cfg.bar.toggle_tray_pin("a");
+        assert_eq!(size(&st, ctx, &What::Widget(Island::Tray)), (230.0, 62.0));
     }
 
     #[test]

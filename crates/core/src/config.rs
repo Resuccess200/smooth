@@ -209,15 +209,20 @@ pub struct Bar {
 }
 
 impl Bar {
+    /// Put `Island::Tray` next to `Island::Status` if it is not already on the bar.
+    pub fn show_tray(&mut self) {
+        if !self.order.contains(&Island::Tray) {
+            let at = self.order.iter().position(|i| *i == Island::Status).unwrap_or(0);
+            self.order.insert(at, Island::Tray);
+        }
+    }
+
     pub fn toggle_tray_pin(&mut self, key: &str) {
         if self.tray_pins.iter().any(|k| k == key) {
             self.tray_pins.retain(|k| k != key);
         } else {
             self.tray_pins.push(key.to_owned());
-            if !self.order.contains(&Island::Tray) {
-                let at = self.order.iter().position(|i| *i == Island::Status).unwrap_or(0);
-                self.order.insert(at, Island::Tray);
-            }
+            self.show_tray();
         }
     }
 }
@@ -340,7 +345,7 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            order: vec![Disk, Memory, Cpu, Tray, Status, Pill, Apps, Ai],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
@@ -501,6 +506,13 @@ mod tests {
         assert!(!c.bar.order.contains(&Island::ShowDesktop));
         c.bar.order.push(Island::ShowDesktop);
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+
+    #[test]
+    fn tray_is_on_the_default_bar_beside_status() {
+        let c = Config::default();
+        assert!(c.bar.tray_pins.is_empty());
+        assert!(c.bar.order.windows(2).any(|pair| pair == [Island::Tray, Island::Status]));
     }
 
     #[test]

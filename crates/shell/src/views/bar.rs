@@ -5,7 +5,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
+use smooth_core::config::{Ai, Count, Detail, DiskShows, Edge, Island};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr, weekday_short};
@@ -235,29 +235,35 @@ pub fn battery_glyph(b: &smooth_platform::power::Battery) -> char {
     }
 }
 
-fn pinned_tray(st: &State) -> impl Iterator<Item = usize> + '_ {
-    st.cfg.bar.tray_pins.iter().filter_map(|key| st.tray.iter().position(|t| t.available() && t.pin_key == *key))
+pub fn tray_slots(w: f32) -> usize {
+    ((w * 0.18 / 32.0) as usize).max(2)
+}
+
+pub fn tray_split(st: &State, w: f32) -> smooth_core::layout::TraySplit {
+    let available: Vec<_> = st.tray.iter().enumerate().filter(|(_, t)| t.available()).map(|(i, t)| (i, t.pin_key.as_str())).collect();
+    smooth_core::layout::split_tray(&available, &st.cfg.bar.tray_pins, tray_slots(w))
 }
 
 fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
-    let pins: Vec<_> = pinned_tray(st).collect();
-    if pins.is_empty() {
+    let split = tray_split(st, ctx.w);
+    if split.bar.is_empty() && split.overflow.is_empty() {
         return;
     }
-    let slots = ((ctx.w * 0.18 / 32.0) as usize).max(2);
-    let visible = if pins.len() > slots { slots - 1 } else { pins.len() };
-    f.gap(5.0);
-    for &i in &pins[..visible] {
-        f.add(32.0, |ui, r| super::quick::tray_icon(ui, i, r.center(32.0, 32.0)));
-    }
-    if visible < pins.len() {
-        f.add(36.0, |ui, r| {
-            let q = r.center(36.0, 32.0);
-            ui.center(&format!("+{}", pins.len() - visible), q, 12.0, 600, ui.c.dim);
-            ui.spot(q, tr("In the background"), 11.0, Act::Open(What::Quick(Quick::Main)));
+    f.gap(4.0);
+    if !split.overflow.is_empty() {
+        let glyph = if st.cfg.bar.edge == Edge::Bottom { g::UP } else { g::DOWN };
+        f.add(32.0, |ui, r| {
+            let q = r.center(32.0, 32.0);
+            let label = tr("Show hidden icons");
+            ui.p.icon(glyph, q, 12.5, ui.c.text);
+            let s = ui.spot(q, label, 11.0, Act::Toggle(What::Widget(Island::Tray)));
+            s.tip = Some(label.into());
         });
     }
-    f.gap(5.0);
+    for i in split.bar {
+        f.add(32.0, |ui, r| super::quick::tray_icon(ui, i, r.center(32.0, 32.0)));
+    }
+    f.gap(4.0);
 }
 
 fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {

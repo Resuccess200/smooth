@@ -63,6 +63,41 @@ pub fn fit_apps(count: usize, slot: f32, pad: f32, room: f32) -> usize {
     }
 }
 
+/// Partition of running notification-area icons between the bar island and its collapsible flyout.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TraySplit {
+    /// Pinned icons shown directly on the bar, in pinned order.
+    pub bar: Vec<usize>,
+    /// Collapsed icons shown in the overflow flyout (overflowed pins first, then unpinned icons).
+    pub overflow: Vec<usize>,
+}
+
+/// Split `available` `(index, pin_key)` tray icons between the bar and the collapsible flyout.
+///
+/// When every running icon is pinned and fits within `max_slots`, no chevron is needed (`overflow`
+/// is empty). Otherwise one slot is reserved for the chevron button, up to `max_slots - 1` pinned
+/// icons stay beside it on the bar, and every remaining icon goes into `overflow`.
+pub fn split_tray(available: &[(usize, &str)], pins: &[String], max_slots: usize) -> TraySplit {
+    if available.is_empty() {
+        return TraySplit::default();
+    }
+    let mut pinned = Vec::new();
+    for key in pins {
+        if let Some((idx, _)) = available.iter().find(|(idx, k)| *k == key.as_str() && !pinned.contains(idx)) {
+            pinned.push(*idx);
+        }
+    }
+    let unpinned: Vec<usize> = available.iter().filter_map(|(idx, _)| (!pinned.contains(idx)).then_some(*idx)).collect();
+    let slots = max_slots.max(2);
+    if unpinned.is_empty() && pinned.len() <= slots {
+        return TraySplit { bar: pinned, overflow: Vec::new() };
+    }
+    let keep = pinned.len().min(slots.saturating_sub(1));
+    let mut overflow = pinned[keep..].to_vec();
+    overflow.extend(unpinned);
+    TraySplit { bar: pinned[..keep].to_vec(), overflow }
+}
+
 /// Where a dragged thing belongs, given the centres of all things in order (its own included).
 /// A neighbour gives way only once the pointer passes its centre.
 pub fn drop_index(centres: &[f32], from: usize, x: f32) -> usize {
@@ -161,6 +196,23 @@ mod tests {
         assert_eq!(fit_apps(5, 40.0, 10.0, 210.0), 5);
         assert_eq!(fit_apps(6, 40.0, 10.0, 210.0), 4);
         assert_eq!(fit_apps(3, 40.0, 10.0, 0.0), 0);
+    }
+    #[test]
+    fn tray_collapses_unpinned_and_overflow_icons_behind_the_chevron() {
+        let icons = [(0, "a"), (1, "b"), (2, "c"), (3, "d")];
+        let pins = |list: &[&str]| list.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+        // Nothing running: nothing shown.
+        assert_eq!(split_tray(&[], &pins(&["a"]), 6), TraySplit::default());
+        // Default (no pins): all icons collapse into the flyout, leaving just the chevron on the bar.
+        assert_eq!(split_tray(&icons, &[], 6), TraySplit { bar: vec![], overflow: vec![0, 1, 2, 3] });
+        // Some pinned: pinned icons stay on the bar in pinned order; the rest collapse into the flyout.
+        assert_eq!(split_tray(&icons, &pins(&["c", "a"]), 6), TraySplit { bar: vec![2, 0], overflow: vec![1, 3] });
+        // All running icons pinned and within budget: no chevron or flyout needed.
+        assert_eq!(split_tray(&icons[..2], &pins(&["b", "a"]), 6), TraySplit { bar: vec![1, 0], overflow: vec![] });
+        // More pins than slots: reserve 1 slot for the chevron; overflowed pins precede unpinned icons.
+        assert_eq!(split_tray(&icons, &pins(&["d", "b", "a"]), 3), TraySplit { bar: vec![3, 1], overflow: vec![0, 2] });
+        // All pinned, but exceeding slot budget: still reserve 1 slot for the chevron.
+        assert_eq!(split_tray(&icons, &pins(&["a", "b", "c", "d"]), 3), TraySplit { bar: vec![0, 1], overflow: vec![2, 3] });
     }
     #[test]
     fn neighbours_wait_for_the_pointer() {

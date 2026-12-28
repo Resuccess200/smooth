@@ -261,7 +261,22 @@ fn rows(l: &mut List, p: Page) {
             }
             l.section(tr("Islands"));
             l.note(tr("Drag islands along the bar to arrange them."));
-            l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
+            let tray_on = cfg.bar.order.contains(&Island::Tray);
+            l.switch(
+                island_name(Island::Tray),
+                tr("Collapsed behind an arrow on the bar"),
+                tray_on,
+                Act::Set(Rc::new(move |c| {
+                    if tray_on {
+                        c.bar.order.retain(|x| *x != Island::Tray);
+                    } else {
+                        c.bar.show_tray();
+                    }
+                })),
+            );
+            if tray_on {
+                l.button(tr("Pin icons"), tr("Always shown beside the arrow"), tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
+            }
             for i in Island::ALL.iter().copied().filter(|i| !i.fixed() && *i != Island::Tray) {
                 let on = cfg.bar.order.contains(&i);
                 l.switch(island_name(i), "", on, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));

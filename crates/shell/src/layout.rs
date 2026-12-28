@@ -119,23 +119,33 @@ mod tests {
         Gfx::fonts().unwrap()
     }
     #[test]
-    fn tray_only_takes_space_for_visible_pins() {
+    fn tray_shows_collapsible_chevron_and_caps_pinned_width() {
         let sh = shared();
         let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        // No running tray icons: the island takes no space even though it is in the default order.
         let original = islands(&st, &sh, &mut ctx, None);
-        st.cfg.bar.toggle_tray_pin("app:chat:1");
-        assert_eq!(islands(&st, &sh, &mut ctx, None), original);
+        assert!(!original.iter().any(|(i, _)| *i == Island::Tray));
+        // An unpinned icon appears behind the collapsible chevron by default.
         let mut icon = smooth_platform::tray::Icon::default();
         icon.pin_key = "app:chat:1".into();
         icon.image = Some(smooth_platform::image::Pixels { w: 1, h: 1, bgra: vec![255; 4] }.into());
         st.tray.push(icon);
-        let shown = islands(&st, &sh, &mut ctx, None);
-        assert!(shown.iter().any(|(i, r)| *i == Island::Tray && r.w > 0.0));
+        let collapsed = islands(&st, &sh, &mut ctx, None);
+        let tray_rect = collapsed.iter().find(|(i, _)| *i == Island::Tray).unwrap().1;
+        assert_eq!(tray_rect.w, bar::H);
         st.tray[0].hidden = true;
         assert_eq!(islands(&st, &sh, &mut ctx, None), original);
         st.tray[0].hidden = false;
-        assert_eq!(islands(&st, &sh, &mut ctx, None), shown);
-        for i in 2..=30 {
+        // Pinning the only running icon replaces the chevron with the icon itself.
+        st.cfg.bar.toggle_tray_pin("app:chat:1");
+        assert_eq!(bar::size(&st, &sh, ctx, Island::Tray).0, bar::H);
+        // Adding an unpinned icon brings the chevron back beside the pinned icon.
+        let mut second = st.tray[0].clone();
+        second.pin_key = "app:chat:2".into();
+        st.tray.push(second);
+        assert_eq!(bar::size(&st, &sh, ctx, Island::Tray).0, bar::H + 32.0);
+        // Many pinned icons stay within the bar budget and overflow behind the chevron.
+        for i in 3..=30 {
             let mut other = st.tray[0].clone();
             other.pin_key = format!("app:chat:{i}");
             st.cfg.bar.toggle_tray_pin(&other.pin_key);
